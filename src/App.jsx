@@ -29,7 +29,7 @@ export default function App(){
   const [siteName,setSiteName]=useState('Main Workplace'), [siteLat,setSiteLat]=useState(DEFAULT_CENTER[0]), [siteLng,setSiteLng]=useState(DEFAULT_CENTER[1]), [radius,setRadius]=useState(150), [siteEnabled,setSiteEnabled]=useState(false)
   const [geoBusy,setGeoBusy]=useState(false)
   const isAdmin = session?.user?.app_metadata?.role === 'admin'
-  const isAdminRoute = window.location.pathname.replace(/\\/+$/, '') === '/admin'
+  const isAdminRoute = window.location.pathname.replace(/\/+$/, '') === '/admin'
 
   useEffect(()=>{
     if(loading || !session) return
