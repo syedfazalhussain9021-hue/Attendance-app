@@ -53,7 +53,7 @@ export default function App(){
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
     const oauthError = params.get('error_description') || params.get('error')
     if(oauthError){
-      setNotice({type:'error',text:oauthError.replace(/\\+/g,' ')})
+      setNotice({type:'error',text:oauthError})
       window.history.replaceState(null,'',window.location.pathname + window.location.search)
     }
     let active=true
