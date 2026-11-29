@@ -36,6 +36,7 @@ export default function App(){
   const [siteName,setSiteName]=useState('Main Workplace'), [siteLat,setSiteLat]=useState(DEFAULT_CENTER[0]), [siteLng,setSiteLng]=useState(DEFAULT_CENTER[1]), [radius,setRadius]=useState(150), [siteEnabled,setSiteEnabled]=useState(false)
   const [geoBusy,setGeoBusy]=useState(false)
   const isAdmin = session?.user?.app_metadata?.role === 'admin'
+  const blockedRoute = Boolean(session && isAdminRoute && !isAdmin)
   const isAdminRoute = window.location.pathname.replace(/\/+$/, '') === '/admin'
 
   useEffect(()=>{
@@ -49,39 +50,59 @@ export default function App(){
   },[loading,session?.user?.id,isAdmin,isAdminRoute])
 
   useEffect(()=>{
-    supabase.auth.getSession().then(({data})=>{setSession(data.session);setLoading(false)})
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const oauthError = params.get('error_description') || params.get('error')
+    if(oauthError){
+      setNotice({type:'error',text:oauthError.replace(/\\+/g,' ')})
+      window.history.replaceState(null,'',window.location.pathname + window.location.search)
+    }
+    let active=true
+    supabase.auth.getSession().then(({data,error})=>{
+      if(!active)return
+      if(error)setNotice({type:'error',text:friendlyError(error)})
+      setSession(data.session);setLoading(false)
+    }).catch(error=>{
+      if(active){setNotice({type:'error',text:friendlyError(error)});setLoading(false)}
+    })
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>{setSession(next);setLoading(false)})
-    return ()=>subscription.unsubscribe()
+    return ()=>{active=false;subscription.unsubscribe()}
   },[])
   useEffect(()=>{ if(session?.user) loadWorkspace(); else {setProfile(null);setSite(null)} },[session?.user?.id])
   useEffect(()=>{ if(isAdmin) loadAdminData() },[isAdmin,reportDate])
 
   async function loadWorkspace(){
     setLoading(true)
-    const [{data:p,error:pe},{data:s,error:se}] = await Promise.all([
-      supabase.from('profiles').select('id,full_name,email,role,created_at').eq('id',session.user.id).maybeSingle(),
-      supabase.from('attendance_sites').select('*').eq('id',true).maybeSingle()
-    ])
-    if(pe) setNotice({type:'error',text:friendlyError(pe)})
-    setProfile(p || {id:session.user.id,email:session.user.email,full_name:session.user.user_metadata?.full_name || session.user.user_metadata?.name || 'Employee',role:'employee'})
-    if(s){setSite(s);setSiteName(s.name || 'Main Workplace');setSiteLat(Number(s.latitude ?? DEFAULT_CENTER[0]));setSiteLng(Number(s.longitude ?? DEFAULT_CENTER[1]));setRadius(Number(s.radius_meters || 150));setSiteEnabled(Boolean(s.enabled))}
-    await loadEmployeeData()
-    setLoading(false)
+    try {
+      const [{data:p,error:pe},{data:s,error:se}] = await Promise.all([
+        supabase.from('profiles').select('id,full_name,email,role,created_at').eq('id',session.user.id).maybeSingle(),
+        supabase.from('attendance_sites').select('*').eq('id',true).maybeSingle()
+      ])
+      if(pe || se) setNotice({type:'error',text:friendlyError(pe || se)})
+      setProfile(p || {id:session.user.id,email:session.user.email,full_name:session.user.user_metadata?.full_name || session.user.user_metadata?.name || 'Employee',role:'employee'})
+      if(s){setSite(s);setSiteName(s.name || 'Main Workplace');setSiteLat(Number(s.latitude ?? DEFAULT_CENTER[0]));setSiteLng(Number(s.longitude ?? DEFAULT_CENTER[1]));setRadius(Number(s.radius_meters || 150));setSiteEnabled(Boolean(s.enabled))}
+      await loadEmployeeData()
+    } catch(error){setNotice({type:'error',text:friendlyError(error)})}
+    finally{setLoading(false)}
   }
   async function loadEmployeeData(){
-    const [{data:todayRows},{data:historyRows}] = await Promise.all([
-      supabase.from('attendance').select('*').eq('user_id',session.user.id).eq('attendance_date',dayKey()).limit(1),
-      supabase.from('attendance').select('*').eq('user_id',session.user.id).order('attendance_date',{ascending:false}).limit(12)
-    ])
-    setToday(todayRows?.[0] || null);setHistory(historyRows || [])
+    try {
+      const [{data:todayRows,error:todayError},{data:historyRows,error:historyError}] = await Promise.all([
+        supabase.from('attendance').select('*').eq('user_id',session.user.id).eq('attendance_date',dayKey()).limit(1),
+        supabase.from('attendance').select('*').eq('user_id',session.user.id).order('attendance_date',{ascending:false}).limit(12)
+      ])
+      if(todayError || historyError) setNotice({type:'error',text:friendlyError(todayError || historyError)})
+      setToday(todayRows?.[0] || null);setHistory(historyRows || [])
+    } catch(error){setNotice({type:'error',text:friendlyError(error)})}
   }
   async function loadAdminData(){
-    const [{data:people,error:peopleError},{data:rows,error:rowsError}] = await Promise.all([
-      supabase.from('profiles').select('id,full_name,email,role,created_at').order('created_at',{ascending:false}),
-      supabase.from('attendance').select('user_id,attendance_date,checked_in_at,status,distance_meters').eq('attendance_date',reportDate)
-    ])
-    if(peopleError || rowsError) setNotice({type:'error',text:friendlyError(peopleError || rowsError)})
-    setEmployees(people || []);setRecords(rows || [])
+    try {
+      const [{data:people,error:peopleError},{data:rows,error:rowsError}] = await Promise.all([
+        supabase.from('profiles').select('id,full_name,email,role,created_at').order('created_at',{ascending:false}),
+        supabase.from('attendance').select('user_id,attendance_date,checked_in_at,status,distance_meters').eq('attendance_date',reportDate)
+      ])
+      if(peopleError || rowsError) setNotice({type:'error',text:friendlyError(peopleError || rowsError)})
+      setEmployees(people || []);setRecords(rows || [])
+    } catch(error){setNotice({type:'error',text:friendlyError(error)})}
   }
   async function signIn(e){
     e.preventDefault();setBusy(true);setNotice(null)
@@ -153,7 +174,7 @@ export default function App(){
     const staff=employees.filter(x=>x.id!==session?.user?.id && x.role!=='admin')
     return {present,late,absent:Math.max(0,staff.length-present-late),total:staff.length}
   },[records,employees])
-  if(loading)return <div className="screen-center"><div className="loader"/><p>Loading your workspace…</p></div>
+  if(loading || blockedRoute)return <div className="screen-center"><div className="loader"/><p>Loading your workspace…</p></div>
   if(!session)return <main className="auth-layout"><section className="auth-visual"><div className="brand"><div className="brand-icon">O</div><div><b>Orbit<span>Attend</span></b><small>WORKFORCE MANAGEMENT</small></div></div><div className="hero-copy"><span className="eyebrow">SMART WORKPLACE CHECK-IN</span><h1>Attendance that<br/><em>moves with you.</em></h1><p>A simple, secure way to manage your team's time, location and daily attendance.</p><div className="hero-points"><span>✓ Location-aware check-in</span><span>✓ Live attendance overview</span><span>✓ Clear daily reports</span></div></div><div className="visual-footer">Built for teams that value time and trust.</div></section><section className="auth-panel"><div className="auth-card"><div className="mobile-brand brand"><div className="brand-icon">O</div><b>Orbit<span>Attend</span></b></div><span className="eyebrow">{isAdminRoute?'ADMINISTRATOR ACCESS':authMode==='login'?'EMPLOYEE ACCESS':'EMPLOYEE REGISTRATION'}</span><h2>{isAdminRoute?'Admin sign in':authMode==='login'?'Employee sign in':'Create employee account'}</h2><p className="muted">{isAdminRoute?'Restricted portal for workplace administrators.':'Sign in to check attendance, or register as an employee.'}</p>
     <button className="google-btn" onClick={googleLogin} disabled={busy}><span className="google-g">G</span> Continue with Google</button><div className="or"><span>or continue with email</span></div>
     <form onSubmit={isAdminRoute||authMode==='login'?signIn:signUp} className="form-stack">{authMode==='signup'&&!isAdminRoute&&<label>Full name<input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Your full name" required/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@company.com" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters" minLength="8" required/></label><button className="primary-btn" disabled={busy}>{busy?'Please wait…':authMode==='login'?'Sign in':'Create account'} <span>→</span></button></form>
