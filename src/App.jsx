@@ -5,6 +5,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+const APP_ORIGIN = 'https://attendance-app-fazal21.vercel.app'
 const DEFAULT_CENTER = [27.705, 68.857]
 const markerIcon = new L.Icon({ iconUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png', iconRetinaUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png', shadowUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png', iconSize:[25,41], iconAnchor:[12,41] })
 const dayKey = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
@@ -101,7 +102,7 @@ export default function App(){
   async function signUp(e){
     e.preventDefault();setBusy(true);setNotice(null);setPendingEmail('')
     try {
-      const {data,error}=await supabase.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName.trim()},emailRedirectTo:`${window.location.origin}/employee`}})
+      const {data,error}=await supabase.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName.trim()},emailRedirectTo:APP_ORIGIN}})
       if(error){setNotice({type:'error',text:friendlyError(error)})}
       else if(data.session){setNotice({type:'success',text:'Your employee account is ready. You are now signed in.'})}
       else {setPendingEmail(email.trim().toLowerCase());setNotice({type:'success',text:'Account request received. Supabase is waiting for email verification before it opens the dashboard. Check Inbox and Spam, then tap the resend button if needed.'})}
@@ -111,14 +112,23 @@ export default function App(){
   async function resendConfirmation(){
     if(!pendingEmail)return
     setBusy(true)
-    const {error}=await supabase.auth.resend({type:'signup',email:pendingEmail,options:{emailRedirectTo:`${window.location.origin}/employee`}})
+    const {error}=await supabase.auth.resend({type:'signup',email:pendingEmail,options:{emailRedirectTo:APP_ORIGIN}})
     setNotice(error?{type:'error',text:friendlyError(error)}:{type:'success',text:'A new confirmation email has been requested. Check Inbox and Spam.'})
     setBusy(false)
   }
   async function googleLogin(){
     setBusy(true);setNotice(null)
-    const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${window.location.origin}${isAdminRoute?'/admin':'/employee'}`}})
-    if(error){setNotice({type:'error',text:friendlyError(error)});setBusy(false)}
+    try {
+      const {error}=await supabase.auth.signInWithOAuth({
+        provider:'google',
+        options:{redirectTo:APP_ORIGIN}
+      })
+      if(error)setNotice({type:'error',text:friendlyError(error)})
+    } catch(error){
+      setNotice({type:'error',text:friendlyError(error)})
+    } finally {
+      setBusy(false)
+    }
   }
   async function signOut(){await supabase.auth.signOut();setSession(null);setProfile(null)}
   async function markAttendance(){
