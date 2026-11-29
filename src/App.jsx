@@ -5,7 +5,6 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
-const APP_ORIGIN = 'https://attendance-app-fazal21.vercel.app'
 const DEFAULT_CENTER = [27.705, 68.857]
 const markerIcon = new L.Icon({ iconUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png', iconRetinaUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png', shadowUrl:'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png', iconSize:[25,41], iconAnchor:[12,41] })
 const dayKey = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
@@ -109,8 +108,13 @@ export default function App(){
     try {
       const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password})
       if(error){
-        const message=/not confirmed/i.test(error.message||'') ? 'Your email is not verified yet. Open the confirmation email or tap “Resend confirmation email” below.' : friendlyError(error)
-        setNotice({type:'error',text:message})
+        if(/not confirmed/i.test(error.message||'')){
+          setPendingEmail(email.trim().toLowerCase())
+          setNotice({type:'error',text:'Your email is not verified yet. Check Inbox and Spam, or use the resend button below.'})
+        } else {
+          setPendingEmail('')
+          setNotice({type:'error',text:friendlyError(error)})
+        }
       } else if(isAdminRoute && data.user?.app_metadata?.role !== 'admin'){
         await supabase.auth.signOut()
         setNotice({type:'error',text:'This account is not an administrator. Please sign in through the Employee portal.'})
@@ -123,7 +127,7 @@ export default function App(){
   async function signUp(e){
     e.preventDefault();setBusy(true);setNotice(null);setPendingEmail('')
     try {
-      const {data,error}=await supabase.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName.trim()},emailRedirectTo:APP_ORIGIN}})
+      const {data,error}=await supabase.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName.trim()},emailRedirectTo:window.location.origin}})
       if(error){setNotice({type:'error',text:friendlyError(error)})}
       else if(data.session){setNotice({type:'success',text:'Your employee account is ready. You are now signed in.'})}
       else {setPendingEmail(email.trim().toLowerCase());setNotice({type:'success',text:'Account request received. Supabase is waiting for email verification before it opens the dashboard. Check Inbox and Spam, then tap the resend button if needed.'})}
@@ -142,7 +146,7 @@ export default function App(){
     try {
       const {error}=await supabase.auth.signInWithOAuth({
         provider:'google',
-        options:{redirectTo:APP_ORIGIN}
+        options:{redirectTo:window.location.origin}
       })
       if(error)setNotice({type:'error',text:friendlyError(error)})
     } catch(error){
