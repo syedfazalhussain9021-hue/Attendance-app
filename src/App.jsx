@@ -12,6 +12,12 @@ const dateLabel = value => value ? new Intl.DateTimeFormat('en-PK',{dateStyle:'m
 const timeLabel = value => value ? new Intl.DateTimeFormat('en-PK',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'}).format(new Date(value)) : '—'
 const friendlyError = error => {
   const message = error?.message || 'Something went wrong. Please try again.'
+  if (/invalid login credentials/i.test(message)) return 'Email or password is incorrect. Check both and try again.'
+  if (/email not confirmed/i.test(message)) return 'Your email is not verified yet. Check Inbox and Spam, or resend the confirmation email.'
+  if (/user already registered|already been registered/i.test(message)) return 'This email already has an account. Switch to Sign in instead.'
+  if (/password.*(length|characters|weak)/i.test(message)) return 'Choose a stronger password with at least 8 characters.'
+  if (/rate limit|too many requests/i.test(message)) return 'Too many attempts. Wait a little and try again.'
+  if (/failed to fetch|network request failed/i.test(message)) return 'Could not connect to the attendance server. Check your internet connection and try again.'
   if (/outside|radius|distance/i.test(message)) return 'You are outside the allowed workplace area. Attendance cannot be marked from this location.'
   if (/already|duplicate|unique/i.test(message)) return 'Your attendance has already been recorded for today.'
   if (/site.*(disabled|not configured)|not configured/i.test(message)) return 'The admin has not configured the workplace location yet.'
