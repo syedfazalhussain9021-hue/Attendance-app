@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/admin",
-      "destination": "/"
+      "destination": "/index.html"
     },
     {
       "source": "/employee",
-      "destination": "/"
+      "destination": "/index.html"
     }
   ]
 }
