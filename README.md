@@ -3,7 +3,9 @@
 React + Vite attendance portal backed by Supabase and deployed on Vercel.
 
 ## Features
+- Separate `/admin` administrator portal and `/employee` employee portal
 - Google OAuth and email/password authentication
+- Employee sign-up with email-confirmation and resend guidance
 - Employee check-in using browser geolocation
 - Server-side geofence validation through the Supabase `check_in` RPC
 - One check-in per user per Pakistan-local date
@@ -18,8 +20,11 @@ Set these in Vercel:
 Never put a Supabase service-role key in browser code.
 
 ## Supabase Auth URL configuration
-Set the Site URL to the deployed app origin and add this redirect URL:
+Set the Site URL to `https://attendance-app-fazal21.vercel.app` and add this redirect URL:
 `https://attendance-app-fazal21.vercel.app/**`
+
+Admin sign-in: `https://attendance-app-fazal21.vercel.app/admin`
+Employee sign-in and registration: `https://attendance-app-fazal21.vercel.app/employee`
 
 In Google Cloud OAuth, add this Authorized JavaScript origin:
 `https://attendance-app-fazal21.vercel.app`
