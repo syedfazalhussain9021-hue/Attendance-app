@@ -23,12 +23,23 @@ function MapClick({onPick}) { useMapEvents({click(e){onPick([e.latlng.lat,e.latl
 export default function App(){
   const [session,setSession]=useState(null), [profile,setProfile]=useState(null), [loading,setLoading]=useState(true)
   const [authMode,setAuthMode]=useState('login'), [email,setEmail]=useState(''), [password,setPassword]=useState(''), [fullName,setFullName]=useState('')
-  const [busy,setBusy]=useState(false), [notice,setNotice]=useState(null), [tab,setTab]=useState('overview')
+  const [busy,setBusy]=useState(false), [notice,setNotice]=useState(null), [tab,setTab]=useState('overview'), [pendingEmail,setPendingEmail]=useState('')
   const [site,setSite]=useState(null), [today,setToday]=useState(null), [history,setHistory]=useState([])
   const [employees,setEmployees]=useState([]), [records,setRecords]=useState([]), [reportDate,setReportDate]=useState(dayKey())
   const [siteName,setSiteName]=useState('Main Workplace'), [siteLat,setSiteLat]=useState(DEFAULT_CENTER[0]), [siteLng,setSiteLng]=useState(DEFAULT_CENTER[1]), [radius,setRadius]=useState(150), [siteEnabled,setSiteEnabled]=useState(false)
   const [geoBusy,setGeoBusy]=useState(false)
   const isAdmin = session?.user?.app_metadata?.role === 'admin'
+  const isAdminRoute = window.location.pathname.replace(/\\/+$/, '') === '/admin'
+
+  useEffect(()=>{
+    if(loading || !session) return
+    if(isAdminRoute && !isAdmin){
+      setNotice({type:'error',text:'This account does not have administrator access. Use the employee portal instead.'})
+      supabase.auth.signOut().then(()=>setSession(null))
+    } else if(!isAdminRoute && isAdmin){
+      window.location.replace('/admin')
+    }
+  },[loading,session?.user?.id,isAdmin,isAdminRoute])
 
   useEffect(()=>{
     supabase.auth.getSession().then(({data})=>{setSession(data.session);setLoading(false)})
@@ -67,20 +78,40 @@ export default function App(){
   }
   async function signIn(e){
     e.preventDefault();setBusy(true);setNotice(null)
-    const {error}=await supabase.auth.signInWithPassword({email,password})
-    if(error)setNotice({type:'error',text:friendlyError(error)})
-    setBusy(false)
+    try {
+      const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password})
+      if(error){
+        const message=/not confirmed/i.test(error.message||'') ? 'Your email is not verified yet. Open the confirmation email or tap “Resend confirmation email” below.' : friendlyError(error)
+        setNotice({type:'error',text:message})
+      } else if(isAdminRoute && data.user?.app_metadata?.role !== 'admin'){
+        await supabase.auth.signOut()
+        setNotice({type:'error',text:'This account is not an administrator. Please sign in through the Employee portal.'})
+      } else if(data.user?.app_metadata?.role === 'admin' && !isAdminRoute){
+        window.location.assign('/admin')
+      }
+    } catch(error){setNotice({type:'error',text:friendlyError(error)})}
+    finally{setBusy(false)}
   }
   async function signUp(e){
-    e.preventDefault();setBusy(true);setNotice(null)
-    const {error}=await supabase.auth.signUp({email,password,options:{data:{full_name:fullName}}})
-    if(error)setNotice({type:'error',text:friendlyError(error)})
-    else setNotice({type:'success',text:'Account created. If email confirmation is enabled, verify your email before signing in.'})
+    e.preventDefault();setBusy(true);setNotice(null);setPendingEmail('')
+    try {
+      const {data,error}=await supabase.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName.trim()},emailRedirectTo:`${window.location.origin}/employee`}})
+      if(error){setNotice({type:'error',text:friendlyError(error)})}
+      else if(data.session){setNotice({type:'success',text:'Your employee account is ready. You are now signed in.'})}
+      else {setPendingEmail(email.trim().toLowerCase());setNotice({type:'success',text:'Account request received. Supabase is waiting for email verification before it opens the dashboard. Check Inbox and Spam, then tap the resend button if needed.'})}
+    } catch(error){setNotice({type:'error',text:friendlyError(error)})}
+    finally{setBusy(false)}
+  }
+  async function resendConfirmation(){
+    if(!pendingEmail)return
+    setBusy(true)
+    const {error}=await supabase.auth.resend({type:'signup',email:pendingEmail,options:{emailRedirectTo:`${window.location.origin}/employee`}})
+    setNotice(error?{type:'error',text:friendlyError(error)}:{type:'success',text:'A new confirmation email has been requested. Check Inbox and Spam.'})
     setBusy(false)
   }
   async function googleLogin(){
     setBusy(true);setNotice(null)
-    const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}})
+    const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${window.location.origin}${isAdminRoute?'/admin':'/employee'}`}})
     if(error){setNotice({type:'error',text:friendlyError(error)});setBusy(false)}
   }
   async function signOut(){await supabase.auth.signOut();setSession(null);setProfile(null)}
@@ -103,13 +134,14 @@ export default function App(){
   }
   const stats=useMemo(()=>{
     const present=records.filter(x=>x.status==='present').length,late=records.filter(x=>x.status==='late').length
-    return {present,late,absent:Math.max(0,employees.filter(x=>x.id!==session?.user?.id && x.role!=='admin').length-present-late),total:employees.filter(x=>x.role!=='admin').length}
+    const staff=employees.filter(x=>x.id!==session?.user?.id && x.role!=='admin')
+    return {present,late,absent:Math.max(0,staff.length-present-late),total:staff.length}
   },[records,employees])
   if(loading)return <div className="screen-center"><div className="loader"/><p>Loading your workspace…</p></div>
-  if(!session)return <main className="auth-layout"><section className="auth-visual"><div className="brand"><div className="brand-icon">O</div><div><b>Orbit<span>Attend</span></b><small>WORKFORCE MANAGEMENT</small></div></div><div className="hero-copy"><span className="eyebrow">SMART WORKPLACE CHECK-IN</span><h1>Attendance that<br/><em>moves with you.</em></h1><p>A simple, secure way to manage your team's time, location and daily attendance.</p><div className="hero-points"><span>✓ Location-aware check-in</span><span>✓ Live attendance overview</span><span>✓ Clear daily reports</span></div></div><div className="visual-footer">Built for teams that value time and trust.</div></section><section className="auth-panel"><div className="auth-card"><div className="mobile-brand brand"><div className="brand-icon">O</div><b>Orbit<span>Attend</span></b></div><span className="eyebrow">WELCOME {authMode==='login'?'BACK':'ABOARD'}</span><h2>{authMode==='login'?'Sign in to your account':'Create your account'}</h2><p className="muted">{authMode==='login'?'Enter your details to access your workspace.':'Create an employee account to get started.'}</p>
+  if(!session)return <main className="auth-layout"><section className="auth-visual"><div className="brand"><div className="brand-icon">O</div><div><b>Orbit<span>Attend</span></b><small>WORKFORCE MANAGEMENT</small></div></div><div className="hero-copy"><span className="eyebrow">SMART WORKPLACE CHECK-IN</span><h1>Attendance that<br/><em>moves with you.</em></h1><p>A simple, secure way to manage your team's time, location and daily attendance.</p><div className="hero-points"><span>✓ Location-aware check-in</span><span>✓ Live attendance overview</span><span>✓ Clear daily reports</span></div></div><div className="visual-footer">Built for teams that value time and trust.</div></section><section className="auth-panel"><div className="auth-card"><div className="mobile-brand brand"><div className="brand-icon">O</div><b>Orbit<span>Attend</span></b></div><span className="eyebrow">{isAdminRoute?'ADMINISTRATOR ACCESS':authMode==='login'?'EMPLOYEE ACCESS':'EMPLOYEE REGISTRATION'}</span><h2>{isAdminRoute?'Admin sign in':authMode==='login'?'Employee sign in':'Create employee account'}</h2><p className="muted">{isAdminRoute?'Restricted portal for workplace administrators.':'Sign in to check attendance, or register as an employee.'}</p>
     <button className="google-btn" onClick={googleLogin} disabled={busy}><span className="google-g">G</span> Continue with Google</button><div className="or"><span>or continue with email</span></div>
-    <form onSubmit={authMode==='login'?signIn:signUp} className="form-stack">{authMode==='signup'&&<label>Full name<input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Your full name" required/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@company.com" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters" minLength="6" required/></label><button className="primary-btn" disabled={busy}>{busy?'Please wait…':authMode==='login'?'Sign in':'Create account'} <span>→</span></button></form>
-    <p className="switch-auth">{authMode==='login'?"Don't have an account?":'Already registered?'} <button onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setNotice(null)}}>{authMode==='login'?'Create account':'Sign in'}</button></p>{notice&&<div className={'notice '+notice.type}>{notice.text}</div>}<small className="secure-note">Protected by Supabase authentication</small></div></section></main>
+    <form onSubmit={isAdminRoute||authMode==='login'?signIn:signUp} className="form-stack">{authMode==='signup'&&!isAdminRoute&&<label>Full name<input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Your full name" required/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@company.com" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters" minLength="8" required/></label><button className="primary-btn" disabled={busy}>{busy?'Please wait…':authMode==='login'?'Sign in':'Create account'} <span>→</span></button></form>
+    <p className="switch-auth">{!isAdminRoute&&(authMode==='login'?"Don't have an account?":'Already registered?')} {!isAdminRoute&&<button onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setPendingEmail('');setNotice(null)}}>{authMode==='login'?'Create account':'Sign in'}</button>}</p>{notice&&<div className={'notice '+notice.type}>{notice.text}</div>}{pendingEmail&&<button className="text-btn resend-btn" onClick={resendConfirmation} disabled={busy}>{busy?'Sending…':'Resend confirmation email'}</button>}<div className="portal-links">{isAdminRoute?<a href="/employee">Employee portal →</a>:<a href="/admin">Administrator sign in →</a>}</div><small className="secure-note">Protected by Supabase authentication</small></div></section></main>
 
   return <div className="app-shell"><aside className="sidebar"><div className="brand side-brand"><div className="brand-icon">O</div><div><b>Orbit<span>Attend</span></b><small>WORKSPACE</small></div></div><div className="workspace-label">WORKSPACE</div><nav>{(isAdmin?[['overview','▦','Overview'],['team','♙','Team members'],['reports','▤','Attendance reports'],['location','⌖','Workplace location']]:[['overview','▦','My attendance'],['history','◷','Attendance history']]).map(([key,ico,label])=><button key={key} className={tab===key?'nav-item active':'nav-item'} onClick={()=>setTab(key)}><span>{ico}</span>{label}</button>)}</nav><div className="sidebar-bottom"><div className="profile-mini"><div className="avatar">{(profile?.full_name||'U').slice(0,1).toUpperCase()}</div><div className="profile-info"><b>{profile?.full_name||'User'}</b><small>{isAdmin?'Administrator':'Employee'}</small></div></div><button className="logout-btn" onClick={signOut}>↪ <span>Sign out</span></button></div></aside>
   <main className="main-area"><header className="topbar"><div><span className="eyebrow">YOUR WORKSPACE</span><h1>{tab==='overview'?(isAdmin?'Overview':'My attendance'):tab==='team'?'Team members':tab==='reports'?'Attendance reports':tab==='location'?'Workplace location':'Attendance history'}</h1></div><div className="topbar-right"><span className="date-chip">◷ {dateLabel(dayKey())}</span><div className="avatar">{(profile?.full_name||'U').slice(0,1).toUpperCase()}</div></div></header>
